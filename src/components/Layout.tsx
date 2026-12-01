@@ -93,8 +93,19 @@ export function Layout({
         setProfileOpen(false);
       }
     };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileOpen(false);
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   const currentNav = RESQ_NAV_ITEMS.find((n) => n.id === activePage) ?? RESQ_NAV_ITEMS[0];
@@ -184,7 +195,12 @@ export function Layout({
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex no-print">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile navigation menu"
+          className="fixed inset-0 z-50 lg:hidden flex no-print"
+        >
           <div
             className="fixed inset-0 bg-black/70"
             onClick={() => setMobileOpen(false)}
@@ -281,6 +297,7 @@ export function Layout({
                 className="relative p-1.5 rounded bg-[#18263A] hover:bg-[#20324B] border border-[#273B59] text-slate-300 hover:text-[#E8EEF5]"
                 aria-label="Notification centre"
                 aria-expanded={notifOpen}
+                aria-haspopup="menu"
               >
                 <Bell className="w-4 h-4" />
                 {alerts.length > 0 && (
@@ -361,6 +378,7 @@ export function Layout({
                 className="flex items-center gap-2 px-2 py-1.5 rounded bg-[#18263A] hover:bg-[#20324B] border border-[#273B59] text-xs text-[#E8EEF5]"
                 aria-label="Analyst profile menu"
                 aria-expanded={profileOpen}
+                aria-haspopup="menu"
               >
                 <User className="w-3.5 h-3.5 text-[#22D3EE]" />
                 <span className="hidden md:inline font-medium whitespace-nowrap">Duty Analyst</span>

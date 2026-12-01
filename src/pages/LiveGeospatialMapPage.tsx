@@ -27,6 +27,7 @@ import type {
   ScenarioComparisonResult,
   ZoneRiskAssessment,
 } from '../shared/types.ts';
+import { formatObservationLabel } from '../shared/validation.ts';
 
 interface LiveGeospatialMapPageProps {
   chennaiPayload: ChennaiFloodPayload | null;
@@ -231,6 +232,7 @@ export function LiveGeospatialMapPage({
       z.name.toLowerCase().includes(q.toLowerCase())
     );
     if (localMatch) {
+      setSearchResults([]);
       setRegionFocus(localMatch.region);
       setCustomCenter([localMatch.latitude, localMatch.longitude]);
       setMapZoom(13);
@@ -335,6 +337,7 @@ export function LiveGeospatialMapPage({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search ward, ghat, or Tamil Nadu town"
                 placeholder="Search ward, ghat, or Tamil Nadu town..."
                 className="w-full bg-[#18263A] border border-[#273B59] rounded pl-8 pr-3 py-1.5 text-xs text-[#E8EEF5] placeholder:text-slate-400 focus:outline-none focus:border-[#22D3EE]"
               />
@@ -541,7 +544,7 @@ export function LiveGeospatialMapPage({
                   </div>
                   <div className="text-[11px] text-slate-300">{layer.detail}</div>
                   <div className="text-[10px] font-mono text-slate-400">
-                    Obs: {layer.observationDate} · Quality: {layer.dataQuality}
+                    Obs: {formatObservationLabel(layer.observationDate)} · Quality: {layer.dataQuality}
                   </div>
                 </div>
               ))}

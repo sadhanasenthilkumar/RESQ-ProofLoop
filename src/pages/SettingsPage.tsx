@@ -44,10 +44,11 @@ export function SettingsPage({
           </h2>
 
           <div className="space-y-1.5">
-            <label className="block font-semibold text-slate-300">
+            <label htmlFor="settings-default-region" className="block font-semibold text-slate-300">
               Default Operational Region
             </label>
             <select
+              id="settings-default-region"
               value={selectedRegion}
               onChange={(e) => onChangeRegion(e.target.value as OperationalRegionFilter)}
               className="w-full bg-[#18263A] border border-[#273B59] rounded px-3 py-2 text-[#E8EEF5]"
@@ -59,12 +60,17 @@ export function SettingsPage({
           </div>
 
           <div className="space-y-1.5">
-            <label className="block font-semibold text-slate-300">
+            <span id="settings-data-visibility-label" className="block font-semibold text-slate-300">
               Data Classification Visibility
-            </label>
-            <div className="grid grid-cols-2 gap-2">
+            </span>
+            <div
+              role="group"
+              aria-labelledby="settings-data-visibility-label"
+              className="grid grid-cols-2 gap-2"
+            >
               <button
                 type="button"
+                aria-pressed={includeReferenceData}
                 onClick={() => onToggleReferenceData(true)}
                 className={`py-2 px-3 rounded font-semibold border ${
                   includeReferenceData
@@ -76,6 +82,7 @@ export function SettingsPage({
               </button>
               <button
                 type="button"
+                aria-pressed={!includeReferenceData}
                 onClick={() => onToggleReferenceData(false)}
                 className={`py-2 px-3 rounded font-semibold border ${
                   !includeReferenceData
@@ -89,12 +96,17 @@ export function SettingsPage({
           </div>
 
           <div className="space-y-1.5">
-            <label className="block font-semibold text-slate-300">
+            <span id="settings-tile-style-label" className="block font-semibold text-slate-300">
               OpenStreetMap Tile Presentation
-            </label>
-            <div className="grid grid-cols-2 gap-2">
+            </span>
+            <div
+              role="group"
+              aria-labelledby="settings-tile-style-label"
+              className="grid grid-cols-2 gap-2"
+            >
               <button
                 type="button"
+                aria-pressed={darkOpsStyle}
                 onClick={() => onToggleDarkOpsStyle(true)}
                 className={`py-2 px-3 rounded font-semibold border ${
                   darkOpsStyle
@@ -106,6 +118,7 @@ export function SettingsPage({
               </button>
               <button
                 type="button"
+                aria-pressed={!darkOpsStyle}
                 onClick={() => onToggleDarkOpsStyle(false)}
                 className={`py-2 px-3 rounded font-semibold border ${
                   !darkOpsStyle

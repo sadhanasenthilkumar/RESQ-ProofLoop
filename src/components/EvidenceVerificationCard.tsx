@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Info } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import type { EvidenceVerificationSummary, ExternalSourceStatus } from '../shared/types.ts';
+import { formatObservationLabel } from '../shared/validation.ts';
 import {
   AvailabilityLabel,
   ClassificationLabel,
@@ -124,25 +125,27 @@ export function EvidenceVerificationCard({
               const verif = getVerificationBadgeText(src);
               return (
                 <Fragment key={src.name}>
-                  <tr
-                    onClick={() => setExpandedRow(isOpen ? null : src.name)}
-                    className="cursor-pointer hover:bg-[#18263A]/60 transition-colors"
-                  >
+                  <tr className="hover:bg-[#18263A]/60 transition-colors">
                     <td className="py-2.5 pr-3 font-medium text-[#E8EEF5]">
-                      <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedRow(isOpen ? null : src.name)}
+                        aria-expanded={isOpen}
+                        className="w-full text-left flex items-center gap-1.5 hover:text-[#22D3EE] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#22D3EE] rounded"
+                      >
                         {isOpen ? (
                           <ChevronDown className="w-3.5 h-3.5 text-[#22D3EE] shrink-0" />
                         ) : (
                           <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         )}
                         <span>{src.name}</span>
-                      </div>
+                      </button>
                     </td>
                     <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
                       {inferSourceType(src)}
                     </td>
                     <td className="py-2.5 px-2.5 font-mono text-[11px] text-slate-300 tabular-nums whitespace-nowrap">
-                      {src.observationDate.slice(0, 16)}
+                      {formatObservationLabel(src.observationDate, true)}
                     </td>
                     <td className="py-2.5 px-2.5 font-mono text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
                       {src.retrievedAt.slice(11, 19)} UTC

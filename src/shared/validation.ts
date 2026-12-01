@@ -152,3 +152,35 @@ export function validateResourceInput(input: {
     errors,
   };
 }
+
+export function haversineKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+  decimals = 2
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const factor = Math.pow(10, decimals);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * factor) / factor;
+}
+
+export function formatObservationLabel(value?: string | null, includeTime = false): string {
+  if (!value) return 'Pending';
+  const trimmed = value.trim();
+  if (!trimmed) return 'Pending';
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+    if (includeTime && trimmed.length >= 16) {
+      return trimmed.slice(0, 16).replace('T', ' ');
+    }
+    return trimmed.slice(0, 10);
+  }
+  return trimmed;
+}
+

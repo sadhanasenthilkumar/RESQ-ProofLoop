@@ -8,7 +8,12 @@ import type {
   WeatherHourlyPoint,
   WeatherReport,
 } from '../shared/types.ts';
-import { sanitizePlainText, validateCoordinates } from '../shared/validation.ts';
+import {
+  haversineKm,
+  sanitizePlainText,
+  validateCoordinates,
+} from '../shared/validation.ts';
+import { createBoundedTtlCache, fetchWithTimeout } from './httpUtils.ts';
 
 const WMO_WEATHER_LABELS: Record<number, string> = {
   0: 'Clear sky',
@@ -45,56 +50,11 @@ export function weatherCodeToLabel(code: number): string {
   return WMO_WEATHER_LABELS[code] ?? `Weather condition (WMO ${code})`;
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 12000): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
+const externalCache = createBoundedTtlCache(120);
+const cachedDedupe = externalCache.cachedDedupe;
 
-const MAX_CACHE_ENTRIES = 120;
-const apiCache = new Map<string, { expiresAt: number; value: unknown }>();
-const inFlightRequests = new Map<string, Promise<unknown>>();
-
-async function cachedDedupe<T>(
-  key: string,
-  ttlMs: number,
-  loader: () => Promise<T>
-): Promise<T> {
-  const now = Date.now();
-  const cached = apiCache.get(key);
-  if (cached && cached.expiresAt > now) {
-    return cached.value as T;
-  }
-  if (cached) {
-    apiCache.delete(key);
-  }
-
-  const running = inFlightRequests.get(key);
-  if (running) {
-    return running as Promise<T>;
-  }
-
-  const promise = loader()
-    .then((value) => {
-      if (apiCache.size >= MAX_CACHE_ENTRIES) {
-        const oldestKey = apiCache.keys().next().value;
-        if (oldestKey !== undefined) {
-          apiCache.delete(oldestKey);
-        }
-      }
-      apiCache.set(key, { expiresAt: Date.now() + ttlMs, value });
-      return value;
-    })
-    .finally(() => {
-      inFlightRequests.delete(key);
-    });
-
-  inFlightRequests.set(key, promise);
-  return promise;
+export function clearExternalApiCache(): void {
+  externalCache.clear();
 }
 
 export async function geocodeLocation(query: string): Promise<{
@@ -253,17 +213,6 @@ export async function fetchOpenMeteoWeather(
 
   const cleanLabel = sanitizePlainText(locationName || '', 120);
   return cleanLabel ? { ...report, locationName: cleanLabel } : report;
-}
-
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 100) / 100;
 }
 
 function mapOsmTagsToCategory(tags: Record<string, string>): RescueFacilityCategory | null {

@@ -1,18 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Layout,
   type HeaderAlertItem,
   type OperationalRegionFilter,
 } from './components/Layout.tsx';
-import { EvidenceVaultPage } from './pages/EvidenceVaultPage.tsx';
-import { FloodIntelligencePage } from './pages/FloodIntelligencePage.tsx';
-import { InfrastructureImpactPage } from './pages/InfrastructureImpactPage.tsx';
-import { LandslideIntelligencePage } from './pages/LandslideIntelligencePage.tsx';
-import { LiveGeospatialMapPage } from './pages/LiveGeospatialMapPage.tsx';
 import { MissionControlPage } from './pages/MissionControlPage.tsx';
-import { ReportsPage } from './pages/ReportsPage.tsx';
-import { ScenarioLabPage } from './pages/ScenarioLabPage.tsx';
-import { SettingsPage } from './pages/SettingsPage.tsx';
 import {
   fetchApiHealth,
   fetchChennaiFloodApi,
@@ -20,6 +12,35 @@ import {
   fetchRegionInfrastructureApi,
   runCooperatingAgentsApi,
 } from './services/api.ts';
+
+const EvidenceVaultPage = lazy(() =>
+  import('./pages/EvidenceVaultPage.tsx').then((m) => ({ default: m.EvidenceVaultPage }))
+);
+const FloodIntelligencePage = lazy(() =>
+  import('./pages/FloodIntelligencePage.tsx').then((m) => ({ default: m.FloodIntelligencePage }))
+);
+const InfrastructureImpactPage = lazy(() =>
+  import('./pages/InfrastructureImpactPage.tsx').then((m) => ({
+    default: m.InfrastructureImpactPage,
+  }))
+);
+const LandslideIntelligencePage = lazy(() =>
+  import('./pages/LandslideIntelligencePage.tsx').then((m) => ({
+    default: m.LandslideIntelligencePage,
+  }))
+);
+const LiveGeospatialMapPage = lazy(() =>
+  import('./pages/LiveGeospatialMapPage.tsx').then((m) => ({ default: m.LiveGeospatialMapPage }))
+);
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage.tsx').then((m) => ({ default: m.ReportsPage }))
+);
+const ScenarioLabPage = lazy(() =>
+  import('./pages/ScenarioLabPage.tsx').then((m) => ({ default: m.ScenarioLabPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage.tsx').then((m) => ({ default: m.SettingsPage }))
+);
 import {
   loadAuditTrail,
   loadEvidence,
@@ -40,6 +61,7 @@ import {
   verifyAssessmentEvidence,
 } from './shared/resqEngine.ts';
 import { CHENNAI_ZONES } from './shared/tamilNaduData.ts';
+import { buildDeterministicAgentsReport } from './shared/resqAgentsShared.ts';
 import type {
   AuditLogEntry,
   ChennaiFloodPayload,
@@ -53,117 +75,6 @@ import type {
   ResqHazardType,
   SimulatedScenarioInput,
 } from './shared/types.ts';
-
-function buildInitialDeterministicAgents(
-  hazard: ResqHazardType,
-  verification: ReturnType<typeof verifyAssessmentEvidence>,
-  zones: ReturnType<typeof evaluateChennaiFloodZones>,
-  infra: ReturnType<typeof analyzeInfrastructureImpact>,
-  priorities: ReturnType<typeof prioritizeResponseLocations>
-): CooperatingAgentsReport {
-  const regionLabel =
-    hazard === 'chennai-flood' ? 'Chennai Urban Flooding' : 'Nilgiris Landslides';
-  const topZone = zones[0];
-  const topPriority = priorities[0];
-  const isolated = infra.filter((i) => i.accessibilityStatus === 'Potentially Isolated');
-  const constrained = infra.filter((i) => i.accessibilityStatus === 'Constrained');
-  const insufficient = !verification.sufficientEvidence;
-
-  return {
-    generatedAt: new Date().toISOString(),
-    hazard,
-    engineMode: 'deterministic-fallback',
-    insufficientEvidenceTriggered: insufficient,
-    agents: [
-      {
-        agentNumber: 1,
-        agentName: 'Agent 1 – Data Verification Agent',
-        roleTitle: 'Source Reliability, Freshness & Coverage Auditor',
-        summary: !insufficient
-          ? `Verified ${verification.availableCount} available and ${verification.partialCount} partial feeds (${verification.overallConfidence} confidence) for ${regionLabel}.`
-          : 'INSUFFICIENT EVIDENCE – RELIABLE ASSESSMENT NOT AVAILABLE. Core telemetry missing.',
-        findings: [
-          `Available: ${verification.availableCount} · Partial: ${verification.partialCount} · Unavailable: ${verification.unavailableCount}.`,
-          ...verification.missingOrOutdatedSummary.slice(0, 3),
-        ],
-        actionableGuidance:
-          verification.recommendedVerificationActions[0] ??
-          'Cross-verify municipal gauges and satellite bulletins.',
-        groundedInputsUsed: verification.sources.map((s) => `${s.name} [${s.status}]`),
-      },
-      {
-        agentNumber: 2,
-        agentName: 'Agent 2 – Hazard Analysis Agent',
-        roleTitle: 'Weighted Algorithm & Physical Driver Interpreter',
-        summary: insufficient
-          ? 'Hazard scoring withheld: INSUFFICIENT EVIDENCE – RELIABLE ASSESSMENT NOT AVAILABLE.'
-          : topZone
-            ? `${topZone.zone.name} scores ${topZone.compositeScore}/100 (${topZone.riskCategory}). ${
-                hazard === 'chennai-flood'
-                  ? 'Rainfall alone never confirms urban flooding without drainage depth.'
-                  : 'Terrain susceptibility never guarantees imminent slope failure.'
-              }`
-            : 'No computed zone scores available.',
-        findings: insufficient
-          ? ['Hazard factor weights withheld until core meteorological and elevation telemetry is restored.']
-          : topZone
-            ? topZone.factors.map(
-                (f) => `${f.label} (${f.weightPercent}%): ${f.rawMeasurement} -> +${f.weightedContribution}`
-              )
-            : ['Missing live weather or terrain baseline.'],
-        actionableGuidance: insufficient
-          ? 'Restore live weather and elevation feeds before relying on automated susceptibility indices.'
-          : hazard === 'chennai-flood'
-            ? 'Monitor 24h stormwater intensity alongside marsh & river outfall levels.'
-            : 'Track 7-day antecedent wetness against steep cut-slope ghat sectors.',
-        groundedInputsUsed: insufficient
-          ? ['Withheld due to insufficient telemetry']
-          : zones.slice(0, 3).map((z) => `${z.zone.name}: ${z.compositeScore}/100`),
-      },
-      {
-        agentNumber: 3,
-        agentName: 'Agent 3 – Infrastructure Impact Agent',
-        roleTitle: 'OpenStreetMap Facilities & Road Dependency Analyst',
-        summary: `Evaluated ${infra.length} OpenStreetMap essential facilities: ${isolated.length} potentially isolated and ${constrained.length} access-constrained.`,
-        findings: [
-          isolated.length > 0
-            ? `Potentially isolated: ${isolated.slice(0, 3).map((i) => i.facility.name).join('; ')}.`
-            : 'Zero facilities flagged as isolated under current road state.',
-          `${constrained.length} facilities lie inside HIGH/VERY HIGH susceptibility cores.`,
-        ],
-        actionableGuidance:
-          isolated.length > 0
-            ? 'Verify OSRM alternate detours and confirm hospital backup power.'
-            : 'Maintain corridor readiness checks along primary arterial/ghat routes.',
-        groundedInputsUsed: [`Total OSM: ${infra.length}`, `Constrained: ${constrained.length}`],
-      },
-      {
-        agentNumber: 4,
-        agentName: 'Agent 4 – Response Planning Agent',
-        roleTitle: 'Adaptive Prioritization & Human Advisory Planner',
-        summary: insufficient
-          ? 'Priority dispatch guidance withheld until missing meteorological/DEM feeds are verified.'
-          : topPriority
-            ? `Top Priority #1: ${topPriority.zoneName} (${topPriority.priorityScore}/100, ${topPriority.riskCategory}).`
-            : 'No priority ranking generated.',
-        findings: insufficient
-          ? ['Verify missing evidence feeds directly through IMD / TNSDMA / CMWSSB / GSI channels before acting.']
-          : priorities
-              .slice(0, 3)
-              .map((p) => `#${p.rank} ${p.zoneName} (${p.priorityScore}/100) — ${p.rationale}`),
-        actionableGuidance: insufficient
-          ? 'Human verification required: consult primary municipal and meteorological authorities.'
-          : topPriority?.recommendedAdvisory ??
-            'Decision support only: RESQ ProofLoop does not dispatch real rescue teams.',
-        groundedInputsUsed: insufficient
-          ? ['Withheld due to insufficient evidence']
-          : priorities.slice(0, 3).map((p) => `#${p.rank} ${p.zoneName}`),
-      },
-    ],
-    advisoryNotice:
-      'Advisory decision support only. All 4 agents operate strictly on computed algorithm metrics and verified source metadata; RESQ ProofLoop does NOT dispatch real emergency teams.',
-  };
-}
 
 function formatIstObservation(isoString?: string | null): string {
   const date = isoString ? new Date(isoString) : new Date();
@@ -369,13 +280,13 @@ export default function App() {
 
   const deterministicAgentReport = useMemo(
     () =>
-      buildInitialDeterministicAgents(
-        selectedAgentHazard,
-        activeAgentVerification,
-        activeAgentZones,
-        activeAgentInfra,
-        activeAgentPriorities
-      ),
+      buildDeterministicAgentsReport({
+        hazard: selectedAgentHazard,
+        verification: activeAgentVerification,
+        zones: activeAgentZones,
+        infrastructure: activeAgentInfra,
+        priorities: activeAgentPriorities,
+      }),
     [
       selectedAgentHazard,
       activeAgentVerification,
@@ -533,207 +444,220 @@ export default function App() {
         />
       )}
 
-      {activePage === 'geospatial-map' && (
-        <LiveGeospatialMapPage
-          chennaiPayload={chennaiPayload}
-          nilgirisPayload={nilgirisPayload}
-          chennaiZones={chennaiZones}
-          nilgirisZones={nilgirisZones}
-          chennaiInfra={chennaiInfra}
-          nilgirisInfra={nilgirisInfra}
-          activeScenario={hasCustomizedScenario ? scenarioComparison : null}
-          darkOpsStyle={darkOpsStyle}
-          onToggleDarkOpsStyle={setDarkOpsStyle}
-        />
-      )}
+      <Suspense
+        fallback={
+          <div className="bg-[#111C2D] border border-[#23354F] rounded-md p-6 text-xs text-slate-300 font-mono">
+            Loading module view...
+          </div>
+        }
+      >
+        {activePage === 'geospatial-map' && (
+          <LiveGeospatialMapPage
+            chennaiPayload={chennaiPayload}
+            nilgirisPayload={nilgirisPayload}
+            chennaiZones={chennaiZones}
+            nilgirisZones={nilgirisZones}
+            chennaiInfra={chennaiInfra}
+            nilgirisInfra={nilgirisInfra}
+            activeScenario={hasCustomizedScenario ? scenarioComparison : null}
+            darkOpsStyle={darkOpsStyle}
+            onToggleDarkOpsStyle={setDarkOpsStyle}
+          />
+        )}
 
-      {activePage === 'flood-intelligence' && (
-        <FloodIntelligencePage
-          payload={chennaiPayload}
-          verification={chennaiVerification}
-          zones={chennaiZones}
-          infra={chennaiInfra}
-          darkOpsStyle={darkOpsStyle}
-          onNavigate={setActivePage}
-          onQuickSimulateChennai={(zoneId, rainfall24hMm) => {
-            setHasCustomizedScenario(true);
-            setScenarioInput({
-              hazard: 'chennai-flood',
-              targetZoneId: zoneId,
-              simulatedRainfall24hMm: rainfall24hMm,
-              simulatedAntecedent7dMm: Math.max(
-                100,
-                Math.round(chennaiPayload?.antecedent7dMm ?? 120)
-              ),
-              closedRoadId: 'rc-velachery-bypass',
-            });
-          }}
-        />
-      )}
+        {activePage === 'flood-intelligence' && (
+          <FloodIntelligencePage
+            payload={chennaiPayload}
+            verification={chennaiVerification}
+            zones={chennaiZones}
+            infra={chennaiInfra}
+            darkOpsStyle={darkOpsStyle}
+            onNavigate={setActivePage}
+            onQuickSimulateChennai={(zoneId, rainfall24hMm) => {
+              setHasCustomizedScenario(true);
+              setScenarioInput({
+                hazard: 'chennai-flood',
+                targetZoneId: zoneId,
+                simulatedRainfall24hMm: rainfall24hMm,
+                simulatedAntecedent7dMm: Math.max(
+                  100,
+                  Math.round(chennaiPayload?.antecedent7dMm ?? 120)
+                ),
+                closedRoadId: 'rc-velachery-bypass',
+              });
+            }}
+          />
+        )}
 
-      {activePage === 'landslide-intelligence' && (
-        <LandslideIntelligencePage
-          payload={nilgirisPayload}
-          verification={nilgirisVerification}
-          zones={nilgirisZones}
-          infra={nilgirisInfra}
-          darkOpsStyle={darkOpsStyle}
-          onNavigate={setActivePage}
-          onQuickSimulateNilgiris={(zoneId, rainfall24hMm) => {
-            setHasCustomizedScenario(true);
-            setScenarioInput({
-              hazard: 'nilgiris-landslide',
-              targetZoneId: zoneId,
-              simulatedRainfall24hMm: rainfall24hMm,
-              simulatedAntecedent7dMm: Math.max(
-                110,
-                Math.round(nilgirisPayload?.antecedent7dMm ?? 130)
-              ),
-              closedRoadId: 'rc-coonoor-burliyar',
-              nilgirisSlopeSaturationOverride: 'saturated',
-            });
-          }}
-        />
-      )}
+        {activePage === 'landslide-intelligence' && (
+          <LandslideIntelligencePage
+            payload={nilgirisPayload}
+            verification={nilgirisVerification}
+            zones={nilgirisZones}
+            infra={nilgirisInfra}
+            darkOpsStyle={darkOpsStyle}
+            onNavigate={setActivePage}
+            onQuickSimulateNilgiris={(zoneId, rainfall24hMm) => {
+              setHasCustomizedScenario(true);
+              setScenarioInput({
+                hazard: 'nilgiris-landslide',
+                targetZoneId: zoneId,
+                simulatedRainfall24hMm: rainfall24hMm,
+                simulatedAntecedent7dMm: Math.max(
+                  110,
+                  Math.round(nilgirisPayload?.antecedent7dMm ?? 130)
+                ),
+                closedRoadId: 'rc-coonoor-burliyar',
+                nilgirisSlopeSaturationOverride: 'saturated',
+              });
+            }}
+          />
+        )}
 
-      {activePage === 'infrastructure' && (
-        <InfrastructureImpactPage
-          chennaiInfra={chennaiInfra}
-          nilgirisInfra={nilgirisInfra}
-          chennaiFacilitiesResp={chennaiFacilitiesResp}
-          nilgirisFacilitiesResp={nilgirisFacilitiesResp}
-          chennaiZones={chennaiZones}
-          nilgirisZones={nilgirisZones}
-          activeScenario={hasCustomizedScenario ? scenarioComparison : null}
-          resources={resources}
-          includeReferenceData={includeReferenceData}
-          darkOpsStyle={darkOpsStyle}
-          onAddResource={(item) => {
-            const next = [item, ...resources];
-            setResources(next);
-            saveResources(next);
-            appendAudit('RESOURCE_STAGED', item.region, `Added staging resource: ${item.name}`);
-          }}
-          onDeleteResource={(id) => {
-            const next = resources.filter((r) => r.id !== id);
-            setResources(next);
-            saveResources(next);
-            appendAudit('RESOURCE_REMOVED', id, 'Removed staging resource entry.');
-          }}
-        />
-      )}
+        {activePage === 'infrastructure' && (
+          <InfrastructureImpactPage
+            chennaiInfra={chennaiInfra}
+            nilgirisInfra={nilgirisInfra}
+            chennaiFacilitiesResp={chennaiFacilitiesResp}
+            nilgirisFacilitiesResp={nilgirisFacilitiesResp}
+            chennaiZones={chennaiZones}
+            nilgirisZones={nilgirisZones}
+            activeScenario={hasCustomizedScenario ? scenarioComparison : null}
+            resources={resources}
+            includeReferenceData={includeReferenceData}
+            darkOpsStyle={darkOpsStyle}
+            onAddResource={(item) => {
+              const next = [item, ...resources];
+              setResources(next);
+              saveResources(next);
+              appendAudit('RESOURCE_STAGED', item.region, `Added staging resource: ${item.name}`);
+            }}
+            onDeleteResource={(id) => {
+              const next = resources.filter((r) => r.id !== id);
+              setResources(next);
+              saveResources(next);
+              appendAudit('RESOURCE_REMOVED', id, 'Removed staging resource entry.');
+            }}
+          />
+        )}
 
-      {activePage === 'scenario-lab' && (
-        <ScenarioLabPage
-          committedInput={scenarioInput}
-          comparison={scenarioComparison}
-          savedScenarios={savedScenarios}
-          darkOpsStyle={darkOpsStyle}
-          onRunSimulation={(next) => {
-            setHasCustomizedScenario(true);
-            setScenarioInput(next);
-            appendAudit(
-              'SCENARIO_EXECUTED',
-              next.targetZoneId,
-              `Ran SIMULATED ${next.hazard} scenario (24h=${next.simulatedRainfall24hMm}mm, road=${next.closedRoadId}).`
-            );
-          }}
-          onResetScenario={() => {
-            setHasCustomizedScenario(false);
-            setScenarioInput({
-              hazard: 'chennai-flood',
-              targetZoneId: CHENNAI_ZONES[0].id,
-              simulatedRainfall24hMm: Math.round(chennaiPayload?.forecast24hMm ?? 20),
-              simulatedAntecedent7dMm: Math.round(chennaiPayload?.antecedent7dMm ?? 40),
-              closedRoadId: 'none',
-              nilgirisSlopeSaturationOverride: 'normal',
-            });
-          }}
-          onSaveScenario={(name) => {
-            const next = [
-              {
-                id: `sc-${Date.now()}`,
-                name,
-                createdAt: new Date().toISOString(),
-                input: scenarioInput,
-              },
-              ...savedScenarios,
-            ];
-            setSavedScenarios(next);
-            saveSavedScenarios(next);
-            appendAudit('SCENARIO_SAVED', scenarioInput.hazard, `Saved scenario preset: ${name}`);
-          }}
-        />
-      )}
+        {activePage === 'scenario-lab' && (
+          <ScenarioLabPage
+            committedInput={scenarioInput}
+            comparison={scenarioComparison}
+            savedScenarios={savedScenarios}
+            darkOpsStyle={darkOpsStyle}
+            onRunSimulation={(next) => {
+              setHasCustomizedScenario(true);
+              setScenarioInput(next);
+              appendAudit(
+                'SCENARIO_EXECUTED',
+                next.targetZoneId,
+                `Ran SIMULATED ${next.hazard} scenario (24h=${next.simulatedRainfall24hMm}mm, road=${next.closedRoadId}).`
+              );
+            }}
+            onResetScenario={() => {
+              setHasCustomizedScenario(false);
+              setScenarioInput({
+                hazard: 'chennai-flood',
+                targetZoneId: CHENNAI_ZONES[0].id,
+                simulatedRainfall24hMm: Math.round(chennaiPayload?.forecast24hMm ?? 20),
+                simulatedAntecedent7dMm: Math.round(chennaiPayload?.antecedent7dMm ?? 40),
+                closedRoadId: 'none',
+                nilgirisSlopeSaturationOverride: 'normal',
+              });
+            }}
+            onSaveScenario={(name) => {
+              const next = [
+                {
+                  id: `sc-${Date.now()}`,
+                  name,
+                  createdAt: new Date().toISOString(),
+                  input: scenarioInput,
+                },
+                ...savedScenarios,
+              ];
+              setSavedScenarios(next);
+              saveSavedScenarios(next);
+              appendAudit('SCENARIO_SAVED', scenarioInput.hazard, `Saved scenario preset: ${name}`);
+            }}
+            onDeleteSavedScenario={(id) => {
+              const next = savedScenarios.filter((s) => s.id !== id);
+              setSavedScenarios(next);
+              saveSavedScenarios(next);
+            }}
+          />
+        )}
 
-      {activePage === 'evidence-vault' && (
-        <EvidenceVaultPage
-          chennaiVerification={chennaiVerification}
-          nilgirisVerification={nilgirisVerification}
-          evidenceItems={evidenceItems}
-          includeReferenceData={includeReferenceData}
-          onAddEvidence={(item) => {
-            const next = [item, ...evidenceItems];
-            setEvidenceItems(next);
-            saveEvidence(next);
-            appendAudit('EVIDENCE_LOGGED', item.region, `Added evidence: ${item.title}`);
-          }}
-          onUpdateEvidenceStatus={(id, status: EvidenceVerificationStatus) => {
-            const next = evidenceItems.map((e) => (e.id === id ? { ...e, status } : e));
-            setEvidenceItems(next);
-            saveEvidence(next);
-            appendAudit('EVIDENCE_VERIFIED', id, `Updated verification status to ${status}`);
-          }}
-        />
-      )}
+        {activePage === 'evidence-vault' && (
+          <EvidenceVaultPage
+            chennaiVerification={chennaiVerification}
+            nilgirisVerification={nilgirisVerification}
+            evidenceItems={evidenceItems}
+            includeReferenceData={includeReferenceData}
+            onAddEvidence={(item) => {
+              const next = [item, ...evidenceItems];
+              setEvidenceItems(next);
+              saveEvidence(next);
+              appendAudit('EVIDENCE_LOGGED', item.region, `Added evidence: ${item.title}`);
+            }}
+            onUpdateEvidenceStatus={(id, status: EvidenceVerificationStatus) => {
+              const next = evidenceItems.map((e) => (e.id === id ? { ...e, status } : e));
+              setEvidenceItems(next);
+              saveEvidence(next);
+              appendAudit('EVIDENCE_VERIFIED', id, `Updated verification status to ${status}`);
+            }}
+          />
+        )}
 
-      {activePage === 'reports' && (
-        <ReportsPage
-          selectedAgentHazard={selectedAgentHazard}
-          onSelectAgentHazard={(h) => {
-            setSelectedAgentHazard(h);
-            setGeminiError(null);
-          }}
-          agentReport={displayedAgentReport}
-          isLoadingGemini={isLoadingGemini}
-          geminiConfigured={geminiConfigured}
-          geminiError={geminiError}
-          onRunGeminiAgents={() => void handleRunGeminiAgents()}
-          chennaiVerification={chennaiVerification}
-          nilgirisVerification={nilgirisVerification}
-          chennaiZones={chennaiZones}
-          nilgirisZones={nilgirisZones}
-          chennaiInfra={chennaiInfra}
-          nilgirisInfra={nilgirisInfra}
-          combinedPriorities={combinedPriorities}
-          activeScenario={hasCustomizedScenario ? scenarioComparison : null}
-          auditTrail={auditTrail}
-        />
-      )}
+        {activePage === 'reports' && (
+          <ReportsPage
+            selectedAgentHazard={selectedAgentHazard}
+            onSelectAgentHazard={(h) => {
+              setSelectedAgentHazard(h);
+              setGeminiError(null);
+            }}
+            agentReport={displayedAgentReport}
+            isLoadingGemini={isLoadingGemini}
+            geminiConfigured={geminiConfigured}
+            geminiError={geminiError}
+            onRunGeminiAgents={() => void handleRunGeminiAgents()}
+            chennaiVerification={chennaiVerification}
+            nilgirisVerification={nilgirisVerification}
+            chennaiZones={chennaiZones}
+            nilgirisZones={nilgirisZones}
+            chennaiInfra={chennaiInfra}
+            nilgirisInfra={nilgirisInfra}
+            combinedPriorities={combinedPriorities}
+            activeScenario={hasCustomizedScenario ? scenarioComparison : null}
+            auditTrail={auditTrail}
+          />
+        )}
 
-      {activePage === 'settings' && (
-        <SettingsPage
-          selectedRegion={selectedRegion}
-          onChangeRegion={setSelectedRegion}
-          includeReferenceData={includeReferenceData}
-          onToggleReferenceData={setIncludeReferenceData}
-          darkOpsStyle={darkOpsStyle}
-          onToggleDarkOpsStyle={setDarkOpsStyle}
-          geminiConfigured={geminiConfigured}
-          onResetWorkspace={() => {
-            const reset = resetAllDemoState();
-            setEvidenceItems(reset.evidence);
-            setResources(reset.resources);
-            setHasCustomizedScenario(false);
-            setGeminiAgentReport(null);
-            appendAudit(
-              'WORKSPACE_RESET',
-              'RESQ ProofLoop',
-              'Reset local evidence vault and resource staging ledger to baseline demonstration data.'
-            );
-          }}
-        />
-      )}
+        {activePage === 'settings' && (
+          <SettingsPage
+            selectedRegion={selectedRegion}
+            onChangeRegion={setSelectedRegion}
+            includeReferenceData={includeReferenceData}
+            onToggleReferenceData={setIncludeReferenceData}
+            darkOpsStyle={darkOpsStyle}
+            onToggleDarkOpsStyle={setDarkOpsStyle}
+            geminiConfigured={geminiConfigured}
+            onResetWorkspace={() => {
+              const reset = resetAllDemoState();
+              setEvidenceItems(reset.evidence);
+              setResources(reset.resources);
+              setHasCustomizedScenario(false);
+              setGeminiAgentReport(null);
+              appendAudit(
+                'WORKSPACE_RESET',
+                'RESQ ProofLoop',
+                'Reset local evidence vault and resource staging ledger to baseline demonstration data.'
+              );
+            }}
+          />
+        )}
+      </Suspense>
     </Layout>
   );
 }

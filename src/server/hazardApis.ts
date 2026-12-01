@@ -11,90 +11,30 @@ import type {
   NilgirisLandslidePayload,
   RainfallSeriesPoint,
 } from '../shared/types.ts';
-import { sanitizePlainText, validateCoordinates } from '../shared/validation.ts';
+import {
+  haversineKm,
+  sanitizePlainText,
+  validateCoordinates,
+} from '../shared/validation.ts';
+import {
+  createBoundedTtlCache,
+  fetchWithTimeout as sharedFetchWithTimeout,
+} from './httpUtils.ts';
 
 const USER_AGENT = 'RESQ-ProofLoop-Intelligence/2.0';
+const hazardCache = createBoundedTtlCache(100);
+const cachedDedupe = hazardCache.cachedDedupe;
 
-interface CacheEntry<T> {
-  expiresAt: number;
-  value: T;
+export function clearHazardApiCache(): void {
+  hazardCache.clear();
 }
 
-const MAX_CACHE_ENTRIES = 100;
-const ttlCache = new Map<string, CacheEntry<unknown>>();
-const inFlightRequests = new Map<string, Promise<unknown>>();
-
-function setBoundedCache(key: string, entry: CacheEntry<unknown>) {
-  if (ttlCache.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = ttlCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      ttlCache.delete(oldestKey);
-    }
-  }
-  ttlCache.set(key, entry);
-}
-
-async function cachedDedupe<T>(
-  key: string,
-  ttlMs: number,
-  loader: () => Promise<T>
-): Promise<T> {
-  const existing = ttlCache.get(key);
-  if (existing && existing.expiresAt > Date.now()) {
-    return existing.value as T;
-  }
-  if (existing) {
-    ttlCache.delete(key);
-  }
-
-  const running = inFlightRequests.get(key);
-  if (running) {
-    return running as Promise<T>;
-  }
-
-  const promise = loader()
-    .then((result) => {
-      setBoundedCache(key, { expiresAt: Date.now() + ttlMs, value: result });
-      return result;
-    })
-    .finally(() => {
-      inFlightRequests.delete(key);
-    });
-
-  inFlightRequests.set(key, promise);
-  return promise;
-}
-
-async function fetchWithTimeout(
+function fetchWithTimeout(
   url: string,
   init: RequestInit = {},
   timeoutMs = 10000
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, {
-      ...init,
-      headers: {
-        'User-Agent': USER_AGENT,
-        ...(init.headers || {}),
-      },
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+  return sharedFetchWithTimeout(url, init, timeoutMs, USER_AGENT);
 }
 
 /* ============================================================================
@@ -651,9 +591,9 @@ async function fetchNasaGlcForNilgiris(): Promise<{
   records: HistoricalHazardEvent[];
   status: ExternalSourceStatus;
 }> {
-  const neg = ttlCache.get('nasa-glc:neg');
-  if (neg && neg.expiresAt > Date.now()) {
-    return neg.value as { records: HistoricalHazardEvent[]; status: ExternalSourceStatus };
+  const neg = hazardCache.get<{ records: HistoricalHazardEvent[]; status: ExternalSourceStatus }>('nasa-glc:neg');
+  if (neg) {
+    return neg;
   }
 
   return cachedDedupe('nasa-glc:nilgiris-v1', 12 * 60 * 60 * 1000, async () => {
@@ -677,7 +617,7 @@ async function fetchNasaGlcForNilgiris(): Promise<{
             detail: `NASA GLC CSV returned HTTP ${res.status}; using documented GSI/TNSDMA Nilgiris inventory.`,
           },
         };
-        ttlCache.set('nasa-glc:neg', { expiresAt: Date.now() + 5 * 60 * 1000, value: fail });
+        hazardCache.set('nasa-glc:neg', fail, 5 * 60 * 1000);
         return fail;
       }
 
@@ -724,7 +664,7 @@ async function fetchNasaGlcForNilgiris(): Promise<{
             sectorName: sanitizePlainText(cols[idxCategory] || 'Nilgiris / Western Ghats', 60),
             dateIso: item.dateIso,
             rainfallContext: `Trigger: ${item.trigger}`,
-            observedImpact: `Cataloged ${cols[idxCategory] || 'landslide'} event (${haversineKm(NILGIRIS_CENTER.latitude, NILGIRIS_CENTER.longitude, lat, lon)} km from Ooty).`,
+            observedImpact: `Cataloged ${cols[idxCategory] || 'landslide'} event (${haversineKm(NILGIRIS_CENTER.latitude, NILGIRIS_CENTER.longitude, lat, lon, 1)} km from Ooty).`,
             latitude: item.latitude,
             longitude: item.longitude,
             source: 'NASA Global Landslide Catalog (data.nasa.gov)',
@@ -763,7 +703,7 @@ async function fetchNasaGlcForNilgiris(): Promise<{
           detail: 'NASA GLC CSV download timed out; documented GSI/TNSDMA Nilgiris inventory remains active.',
         },
       };
-      ttlCache.set('nasa-glc:neg', { expiresAt: Date.now() + 5 * 60 * 1000, value: fail });
+      hazardCache.set('nasa-glc:neg', fail, 5 * 60 * 1000);
       return fail;
     }
   });

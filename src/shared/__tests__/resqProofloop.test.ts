@@ -28,14 +28,22 @@ import {
   runCooperatingAiAgentsWithGemini,
   validateAndSanitizeAgentsInput,
 } from '../../server/resqAgents.ts';
+import { summarizeEvidenceVerification } from '../evidence.ts';
 import {
+  computeAvailableQuantity,
+  computeTotalAvailableUnits,
+  summarizeResourcesByCategory,
+} from '../resources.ts';
+import {
+  formatObservationLabel,
+  haversineKm,
   sanitizePlainText,
   validateCoordinates,
   validateEvidenceInput,
   validateResourceInput,
   validateSearchQuery,
 } from '../validation.ts';
-import { evaluateValidationDataset } from '../validationMetrics.ts';
+import { evaluateValidationDataset, parseValidationCsv } from '../validationMetrics.ts';
 
 function makeMockSources(): ExternalSourceStatus[] {
   return [
@@ -146,34 +154,45 @@ describe('RESQ ProofLoop Evidence Verification Engine', () => {
 });
 
 describe('RESQ ProofLoop Weighted Disaster Models (Chennai & Nilgiris)', () => {
-  it('Chennai Flood factor weights sum strictly to 100% and explain scores transparently', () => {
-    const zones = evaluateChennaiFloodZones(makeChennaiPayload(120, 140));
+  it('Chennai Flood factor weights sum strictly to 100% (30/25/25/20) and preserve exact baseline score', () => {
+    const zones = evaluateChennaiFloodZones(makeChennaiPayload(35, 60));
     expect(zones).toHaveLength(CHENNAI_ZONES.length);
     for (const z of zones) {
+      expect(z.factors.map((f) => f.weightPercent)).toEqual([30, 25, 25, 20]);
       const weightSum = z.factors.reduce((s, f) => s + f.weightPercent, 0);
       expect(weightSum).toBe(100);
       expect(z.compositeScore).toBeGreaterThan(0);
       expect(z.compositeScore).toBeLessThanOrEqual(100);
       expect(z.explanation).toContain('Rainfall alone does not confirm');
     }
+    const pallikaranai = zones.find((z) => z.zone.id === 'chn-pallikaranai');
+    // Baseline verification lock: ensures zero formula or weight drift
+    expect(pallikaranai?.compositeScore).toBe(57);
+    expect(pallikaranai?.riskCategory).toBe('HIGH');
   });
 
-  it('Nilgiris Landslide factor weights sum strictly to 100% and disclaim imminent prediction', () => {
-    const zones = evaluateNilgirisLandslideSectors(makeNilgirisPayload(90, 110));
+  it('Nilgiris Landslide factor weights sum strictly to 100% (35/25/20/20) and preserve exact baseline score', () => {
+    const zones = evaluateNilgirisLandslideSectors(makeNilgirisPayload(25, 50));
     expect(zones).toHaveLength(NILGIRIS_ZONES.length);
     for (const z of zones) {
+      expect(z.factors.map((f) => f.weightPercent)).toEqual([35, 25, 20, 20]);
       const weightSum = z.factors.reduce((s, f) => s + f.weightPercent, 0);
       expect(weightSum).toBe(100);
       expect(z.explanation).toContain('NOT a confirmed landslide prediction');
     }
+    const coonoor = zones.find((z) => z.zone.id === 'nlg-coonoor');
+    expect(coonoor?.compositeScore).toBe(68);
+    expect(coonoor?.riskCategory).toBe('HIGH');
   });
 
-  it('withholds scores when payload is null (missing core evidence)', () => {
-    const zones = evaluateChennaiFloodZones(null);
-    expect(zones.every((z) => z.insufficientEvidence && z.compositeScore === 0)).toBe(true);
+  it('withholds scores for both Chennai and Nilgiris when payload is null (missing core evidence)', () => {
+    const chnZones = evaluateChennaiFloodZones(null);
+    const nlgZones = evaluateNilgirisLandslideSectors(null);
+    expect(chnZones.every((z) => z.insufficientEvidence && z.compositeScore === 0)).toBe(true);
+    expect(nlgZones.every((z) => z.insufficientEvidence && z.compositeScore === 0)).toBe(true);
   });
 
-  it('increases Nilgiris susceptibility cleanly under cut-slope disturbed override and stays bounded <= 100', () => {
+  it('increases Nilgiris susceptibility cleanly under cut-slope disturbed override and leaves baseline untouched', () => {
     const nlg = makeNilgirisPayload(35, 65);
     const sim = buildScenarioComparison(
       'nilgiris-landslide',
@@ -190,6 +209,8 @@ describe('RESQ ProofLoop Weighted Disaster Models (Chennai & Nilgiris)', () => {
       []
     );
     expect(sim.targetSimulated.compositeScore).toBeGreaterThan(sim.targetBaseline.compositeScore);
+    expect(sim.targetBaseline.isSimulated).toBe(false);
+    expect(sim.targetSimulated.isSimulated).toBe(true);
     expect(sim.targetSimulated.compositeScore).toBeLessThanOrEqual(100);
     expect(sim.affectedInfrastructure).toHaveLength(0);
   });
@@ -243,6 +264,12 @@ describe('RESQ ProofLoop Infrastructure Isolation, Prioritization & Scenario Sim
     expect(velHosp?.accessibilityStatus).toBe('Potentially Isolated');
   });
 
+  it('does not isolate Chennai facilities when only a Nilgiris ghat road is closed', () => {
+    const chnZones = evaluateChennaiFloodZones(makeChennaiPayload(20, 30));
+    const infra = analyzeInfrastructureImpact(sampleFacilities, chnZones, 'rc-coonoor-burliyar');
+    expect(infra.some((i) => i.accessibilityStatus === 'Potentially Isolated')).toBe(false);
+  });
+
   it('ranks priority locations deterministically with consistent hazardScore and topFactors', () => {
     const zones = evaluateChennaiFloodZones(makeChennaiPayload(140, 150));
     const infra = analyzeInfrastructureImpact(sampleFacilities, zones, 'rc-velachery-bypass');
@@ -285,7 +312,7 @@ describe('Cooperating 4-Agent Validation & Insufficient-Evidence Guardrails', ()
     expect(gemLocked.engineMode).toBe('deterministic-fallback');
   });
 
-  it('rejects malformed /api/resq/agents payloads and sanitizes untrusted text + clamps out-of-range scores', () => {
+  it('rejects malformed /api/resq/agents payloads, preserves populationProxy counts, and sanitizes XSS text', () => {
     expect(validateAndSanitizeAgentsInput(null).valid).toBe(false);
     expect(validateAndSanitizeAgentsInput({ hazard: 'cyclone', verification: {}, zones: [] }).valid).toBe(
       false
@@ -293,6 +320,7 @@ describe('Cooperating 4-Agent Validation & Insufficient-Evidence Guardrails', ()
 
     const verification = verifyAssessmentEvidence(makeMockSources(), true, true);
     const zones = evaluateChennaiFloodZones(makeChennaiPayload(40, 50));
+    const priorities = prioritizeResponseLocations(zones, []);
     zones[0].zone.name = '<script>alert(1)</script>Velachery Basin';
     zones[0].compositeScore = 999;
 
@@ -301,19 +329,25 @@ describe('Cooperating 4-Agent Validation & Insufficient-Evidence Guardrails', ()
       verification,
       zones,
       infrastructure: [],
-      priorities: [],
+      priorities,
     });
 
     expect(sanitized.valid).toBe(true);
     if (sanitized.valid) {
       expect(sanitized.input.zones[0].zone.name).not.toContain('<script>');
       expect(sanitized.input.zones[0].compositeScore).toBe(100);
+      expect(sanitized.input.zones[0].zone.populationProxy).toBeGreaterThan(10000);
+      expect(sanitized.input.priorities[0].populationProxy).toBeGreaterThan(10000);
     }
   });
 });
 
-describe('Validation Benchmark & Input Guardrails', () => {
-  it('computes honest holdout precision/recall/F1/Brier on Tamil Nadu Historical Benchmark Set', () => {
+describe('Validation Benchmark, Evidence/Resource Ledgers & Formatters', () => {
+  it('computes honest holdout precision/recall/F1/Brier on Tamil Nadu Historical Benchmark Set and rejects small sets', () => {
+    const tooSmall = evaluateValidationDataset(TAMIL_NADU_HISTORICAL_VALIDATION_SET.slice(0, 5));
+    expect(tooSmall.status).toBe('Not yet validated');
+    expect(tooSmall.precision).toBeNull();
+
     const report = evaluateValidationDataset(TAMIL_NADU_HISTORICAL_VALIDATION_SET, 0.7, true);
     expect(report.status).toBe('Validated');
     expect(report.totalSamples).toBe(20);
@@ -321,6 +355,92 @@ describe('Validation Benchmark & Input Guardrails', () => {
     expect(report.testCount).toBe(6);
     expect(report.precision).not.toBeNull();
     expect(report.brierScore).not.toBeNull();
+
+    const csvParsed = parseValidationCsv('score,pred,actual,pVal,aVal,label\n0.85,1,1,82,85,TestEvent');
+    expect(csvParsed).toHaveLength(1);
+    expect(csvParsed[0].eventLabel).toBe('TestEvent');
+  });
+
+  it('summarizes evidence verification ledgers and staging resource inventories accurately', () => {
+    const evSummary = summarizeEvidenceVerification([
+      {
+        id: '1',
+        title: 'Field log',
+        source: 'CMWSSB',
+        region: 'Chennai',
+        hazard: 'chennai-flood',
+        timestamp: '2026-11-30T10:00:00Z',
+        category: 'Field Observation',
+        classification: 'Live',
+        status: 'Corroborated',
+        geographicCoverage: 'Velachery',
+        notes: 'Verified.',
+        isDemo: false,
+      },
+      {
+        id: '2',
+        title: 'Old note',
+        source: 'Patrol',
+        region: 'Nilgiris',
+        hazard: 'nilgiris-landslide',
+        timestamp: '2026-11-29T10:00:00Z',
+        category: 'Field Observation',
+        classification: 'Recently Updated',
+        status: 'Unverified',
+        geographicCoverage: 'Coonoor',
+        notes: 'Pending.',
+        isDemo: false,
+      },
+    ]);
+    expect(evSummary.corroborationRatePercent).toBe(50);
+    expect(evSummary.isReliableBase).toBe(true);
+
+    expect(computeAvailableQuantity(10, 4)).toBe(6);
+    expect(computeTotalAvailableUnits([
+      {
+        id: 'r1',
+        name: 'Pumps',
+        category: 'Emergency vehicles',
+        totalQuantity: 10,
+        allocatedQuantity: 3,
+        unit: 'units',
+        location: 'Guindy',
+        region: 'Chennai',
+        updatedAt: '2026-11-30T10:00:00Z',
+        isDemo: false,
+      },
+    ])).toBe(7);
+
+    const catSummary = summarizeResourcesByCategory([
+      {
+        id: 'r1',
+        name: 'Rescue Teams',
+        category: 'Rescue teams',
+        totalQuantity: 8,
+        allocatedQuantity: 2,
+        unit: 'teams',
+        location: 'Coonoor',
+        region: 'Nilgiris',
+        updatedAt: '2026-11-30T10:00:00Z',
+        isDemo: false,
+      },
+    ]);
+    const rescueCat = catSummary.find((c) => c.category === 'Rescue teams');
+    expect(rescueCat?.available).toBe(6);
+    expect(rescueCat?.utilizationPercent).toBe(25);
+  });
+
+  it('preserves non-date source labels without mid-word truncation and computes haversine distances accurately', () => {
+    expect(formatObservationLabel('Portal-Gated')).toBe('Portal-Gated');
+    expect(formatObservationLabel('Unavailable', true)).toBe('Unavailable');
+    expect(formatObservationLabel('Static DEM Baseline', true)).toBe('Static DEM Baseline');
+    expect(formatObservationLabel('2026-11-30T14:22:00Z')).toBe('2026-11-30');
+    expect(formatObservationLabel('2026-11-30T14:22:00Z', true)).toBe('2026-11-30 14:22');
+    expect(formatObservationLabel(null)).toBe('Pending');
+
+    const dist = haversineKm(13.0827, 80.2707, 11.4102, 76.695, 1);
+    expect(dist).toBeGreaterThan(420);
+    expect(dist).toBeLessThan(450);
   });
 
   it('validates coordinates, search queries, evidence inputs, resource quantities, and sanitizes XSS characters', () => {

@@ -1,22 +1,14 @@
 import { AlertCircle } from 'lucide-react';
 import { useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { EvidenceVerificationCard } from '../components/EvidenceVerificationCard.tsx';
 import { LeafletMap, type MapMarkerItem, type MapPolylineItem } from '../components/LeafletMap.tsx';
+import { RainfallTrendCard } from '../components/RainfallTrendCard.tsx';
 import {
   AvailabilityLabel,
   ConfidenceLabel,
   RiskCategoryLabel,
 } from '../components/StatusIndicators.tsx';
+import { ZoneInfraTable } from '../components/ZoneInfraTable.tsx';
 import {
   CHENNAI_CENTER,
   CHENNAI_WATER_AND_CORRIDORS,
@@ -106,7 +98,11 @@ export function FloodIntelligencePage({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 bg-[#0B1220] p-1 rounded border border-[#23354F]">
+        <div
+          role="tablist"
+          aria-label="Flood intelligence sections"
+          className="flex flex-wrap items-center gap-1 bg-[#0B1220] p-1 rounded border border-[#23354F]"
+        >
           {(
             [
               ['overview', 'Overview'],
@@ -119,6 +115,8 @@ export function FloodIntelligencePage({
             <button
               key={id}
               type="button"
+              role="tab"
+              aria-selected={activeTab === id}
               onClick={() => setActiveTab(id)}
               className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors whitespace-nowrap ${
                 activeTab === id
@@ -347,43 +345,11 @@ export function FloodIntelligencePage({
             </div>
           </div>
 
-          <section className="bg-[#111C2D] border border-[#23354F] rounded-md p-4 space-y-3">
-            <h2 className="font-display font-semibold text-sm text-[#E8EEF5]">
-              12-Day Rainfall Continuity (Open-Meteo Live + 5d Forecast)
-            </h2>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={payload?.rainfallSeries ?? []}
-                  margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#20324B" />
-                  <XAxis
-                    dataKey="date"
-                    tick={{ fontSize: 10, fill: '#94A3B8' }}
-                    tickFormatter={(v: string) => v.slice(5)}
-                  />
-                  <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#111C2D',
-                      borderColor: '#23354F',
-                      color: '#E8EEF5',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar dataKey="rainfallMm" name="Rainfall (mm)" radius={[2, 2, 0, 0]}>
-                    {(payload?.rainfallSeries ?? []).map((entry, idx) => (
-                      <Cell
-                        key={`c-${idx}`}
-                        fill={entry.period === 'Antecedent' ? '#475569' : '#22D3EE'}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
+          <RainfallTrendCard
+            title="12-Day Rainfall Continuity (Open-Meteo Live + 5d Forecast)"
+            series={payload?.rainfallSeries ?? []}
+            forecastBarColor="#22D3EE"
+          />
 
           <section className="bg-[#111C2D] border border-[#23354F] rounded-md p-4 space-y-3">
             <h2 className="font-display font-semibold text-sm text-[#E8EEF5]">
@@ -405,54 +371,12 @@ export function FloodIntelligencePage({
 
       {/* TAB 4: INFRASTRUCTURE */}
       {activeTab === 'infrastructure' && (
-        <section className="bg-[#111C2D] border border-[#23354F] rounded-md p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display font-semibold text-sm text-[#E8EEF5]">
-              Chennai OpenStreetMap Essential Facilities ({infra.length})
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('infrastructure')}
-              className="text-xs text-[#22D3EE] hover:underline"
-            >
-              Open Full Infrastructure Analysis →
-            </button>
-          </div>
-          <div className="overflow-x-auto max-h-96 overflow-y-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-[#20324B] text-slate-400">
-                  <th className="py-2 pr-2">Facility</th>
-                  <th className="py-2 px-2">Type</th>
-                  <th className="py-2 px-2">Nearest Basin</th>
-                  <th className="py-2 pl-2">Access Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#1E2E46]">
-                {infra.map((item) => (
-                  <tr key={item.facility.id}>
-                    <td className="py-2 pr-2 font-medium text-[#E8EEF5]">{item.facility.name}</td>
-                    <td className="py-2 px-2 font-mono text-[11px] uppercase text-slate-400">
-                      {item.facility.category}
-                    </td>
-                    <td className="py-2 px-2 text-slate-300">{item.nearestZoneName}</td>
-                    <td
-                      className={`py-2 pl-2 font-semibold ${
-                        item.accessibilityStatus === 'Potentially Isolated'
-                          ? 'text-[#F05D5E]'
-                          : item.accessibilityStatus === 'Constrained'
-                            ? 'text-[#F5A623]'
-                            : 'text-[#36C99A]'
-                      }`}
-                    >
-                      {item.accessibilityStatus}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <ZoneInfraTable
+          title={`Chennai OpenStreetMap Essential Facilities (${infra.length})`}
+          sectorColumnLabel="Nearest Basin"
+          items={infra}
+          onNavigate={onNavigate}
+        />
       )}
 
       {/* TAB 5: EVIDENCE */}

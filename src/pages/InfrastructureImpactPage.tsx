@@ -1,5 +1,5 @@
 import { Building2, Plus, Route, Search, ShieldAlert, Trash2 } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { LeafletMap, type MapMarkerItem, type MapPolylineItem } from '../components/LeafletMap.tsx';
 import { fetchEstimatedRouteApi } from '../services/api.ts';
 import { computeAvailableQuantity } from '../shared/resources.ts';
@@ -62,6 +62,7 @@ export function InfrastructureImpactPage({
   const [routeResp, setRouteResp] = useState<EstimatedRouteResponse | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
+  const routeReqIdRef = useRef(0);
 
   const [resName, setResName] = useState('');
   const [resCategory, setResCategory] = useState<ResourceCategory>('Emergency vehicles');
@@ -92,12 +93,9 @@ export function InfrastructureImpactPage({
     const q = searchText.trim().toLowerCase();
     return activeInfra.filter((item) => {
       if (categoryFilter !== 'all' && item.facility.category !== categoryFilter) return false;
-      if (
-        q &&
-        !item.facility.name.toLowerCase().includes(q) &&
-        !item.nearestZoneName.toLowerCase().includes(q)
-      ) {
-        return false;
+      if (q) {
+        const hay = `${item.facility.name} ${item.facility.category.replace('_', ' ')} ${item.facility.address} ${item.nearestZoneName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
       return true;
     });
@@ -173,6 +171,7 @@ export function InfrastructureImpactPage({
   }, [filteredInfra, selectedFacilityId]);
 
   async function handleEstimateRoute(item: InfrastructureImpactItem) {
+    const reqId = ++routeReqIdRef.current;
     setSelectedFacilityId(item.facility.id);
     setRouteLoading(true);
     setRouteError(null);
@@ -183,11 +182,17 @@ export function InfrastructureImpactPage({
         item.facility.latitude,
         item.facility.longitude
       );
-      setRouteResp(res);
+      if (reqId === routeReqIdRef.current) {
+        setRouteResp(res);
+      }
     } catch (err) {
-      setRouteError(err instanceof Error ? err.message : 'OSRM routing failed.');
+      if (reqId === routeReqIdRef.current) {
+        setRouteError(err instanceof Error ? err.message : 'OSRM routing failed.');
+      }
     } finally {
-      setRouteLoading(false);
+      if (reqId === routeReqIdRef.current) {
+        setRouteLoading(false);
+      }
     }
   }
 
@@ -385,57 +390,66 @@ export function InfrastructureImpactPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1E2E46]">
-                {filteredInfra.map((item) => (
-                  <tr
-                    key={item.facility.id}
-                    className={
-                      item.facility.id === selectedFacilityId
-                        ? 'bg-[#18263A]'
-                        : 'hover:bg-[#18263A]/50'
-                    }
-                  >
-                    <td className="py-2 pr-2">
-                      <div className="font-medium text-[#E8EEF5]">{item.facility.name}</div>
-                      <div className="text-[11px] text-slate-400 truncate max-w-[210px]">
-                        {item.facility.address}
-                      </div>
-                    </td>
-                    <td className="py-2 px-2 font-mono text-[11px] uppercase text-slate-300">
-                      {item.facility.category.replace('_', ' ')}
-                    </td>
-                    <td className="py-2 px-2 text-slate-300">
-                      <div>{item.nearestZoneName}</div>
-                      <div className="text-[11px] font-mono text-slate-400">
-                        {item.nearestCorridorId} · {item.facility.distanceKm} km
-                      </div>
-                    </td>
-                    <td className="py-2 px-2">
-                      <div
-                        className={`font-semibold ${
-                          item.accessibilityStatus === 'Potentially Isolated'
-                            ? 'text-[#F05D5E]'
-                            : item.accessibilityStatus === 'Constrained'
-                              ? 'text-[#F5A623]'
-                              : 'text-[#36C99A]'
-                        }`}
-                      >
-                        {item.accessibilityStatus}
-                      </div>
-                      <div className="text-[11px] text-slate-400 max-w-[190px]">
-                        {item.blockingReason}
-                      </div>
-                    </td>
-                    <td className="py-2 pl-2">
-                      <button
-                        type="button"
-                        onClick={() => handleEstimateRoute(item)}
-                        className="px-2.5 py-1 rounded bg-[#18263A] hover:bg-[#20324B] border border-[#273B59] text-[#22D3EE] text-[11px] font-semibold whitespace-nowrap"
-                      >
-                        OSRM Route
-                      </button>
+                {filteredInfra.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-slate-400">
+                      No OpenStreetMap facilities match the active search or category filter.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredInfra.map((item) => (
+                    <tr
+                      key={item.facility.id}
+                      className={
+                        item.facility.id === selectedFacilityId
+                          ? 'bg-[#18263A]'
+                          : 'hover:bg-[#18263A]/50'
+                      }
+                    >
+                      <td className="py-2 pr-2">
+                        <div className="font-medium text-[#E8EEF5]">{item.facility.name}</div>
+                        <div className="text-[11px] text-slate-400 truncate max-w-[210px]">
+                          {item.facility.address}
+                        </div>
+                      </td>
+                      <td className="py-2 px-2 font-mono text-[11px] uppercase text-slate-300">
+                        {item.facility.category.replace('_', ' ')}
+                      </td>
+                      <td className="py-2 px-2 text-slate-300">
+                        <div>{item.nearestZoneName}</div>
+                        <div className="text-[11px] font-mono text-slate-400">
+                          {item.nearestCorridorId} · {item.facility.distanceKm} km
+                        </div>
+                      </td>
+                      <td className="py-2 px-2">
+                        <div
+                          className={`font-semibold ${
+                            item.accessibilityStatus === 'Potentially Isolated'
+                              ? 'text-[#F05D5E]'
+                              : item.accessibilityStatus === 'Constrained'
+                                ? 'text-[#F5A623]'
+                                : 'text-[#36C99A]'
+                          }`}
+                        >
+                          {item.accessibilityStatus}
+                        </div>
+                        <div className="text-[11px] text-slate-400 max-w-[190px]">
+                          {item.blockingReason}
+                        </div>
+                      </td>
+                      <td className="py-2 pl-2">
+                        <button
+                          type="button"
+                          onClick={() => handleEstimateRoute(item)}
+                          aria-label={`Estimate OSRM route to ${item.facility.name}`}
+                          className="px-2.5 py-1 rounded bg-[#18263A] hover:bg-[#20324B] border border-[#273B59] text-[#22D3EE] text-[11px] font-semibold whitespace-nowrap"
+                        >
+                          OSRM Route
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

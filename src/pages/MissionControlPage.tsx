@@ -36,6 +36,7 @@ import type {
   ScenarioComparisonResult,
   ZoneRiskAssessment,
 } from '../shared/types.ts';
+import { formatObservationLabel } from '../shared/validation.ts';
 
 interface MissionControlPageProps {
   selectedRegion: OperationalRegionFilter;
@@ -431,6 +432,7 @@ export function MissionControlPage({
             <button
               key={id}
               type="button"
+              aria-pressed={selectedRegion === id}
               onClick={() => onChangeRegion(id)}
               className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors whitespace-nowrap ${
                 selectedRegion === id
@@ -602,9 +604,15 @@ export function MissionControlPage({
           <div className="space-y-3">
             {/* Segmented Mode Switch: Sector Intelligence vs Top 5 Priorities */}
             <div className="flex items-center justify-between gap-2 border-b border-[#20324B] pb-2.5">
-              <div className="flex items-center gap-1 bg-[#0B1220] p-0.5 rounded border border-[#23354F]">
+              <div
+                role="tablist"
+                aria-label="Mission Control inspector view"
+                className="flex items-center gap-1 bg-[#0B1220] p-0.5 rounded border border-[#23354F]"
+              >
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={rightPanelTab === 'sector'}
                   onClick={() => setRightPanelTab('sector')}
                   className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors whitespace-nowrap ${
                     rightPanelTab === 'sector'
@@ -616,6 +624,8 @@ export function MissionControlPage({
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={rightPanelTab === 'priorities'}
                   onClick={() => setRightPanelTab('priorities')}
                   className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors whitespace-nowrap ${
                     rightPanelTab === 'priorities'
@@ -745,6 +755,7 @@ export function MissionControlPage({
                         <div key={f.factorId}>
                           <button
                             type="button"
+                            aria-expanded={isOpen}
                             onClick={() => setExpandedFactorId(isOpen ? null : f.factorId)}
                             className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-[#18263A] transition-colors"
                           >
@@ -939,8 +950,8 @@ export function MissionControlPage({
               <div key={s.name} className="py-1.5 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-slate-300 truncate">{s.name}</div>
-                  <div className="font-mono text-[10px] text-slate-500 tabular-nums">
-                    Obs: {s.observationDate.slice(0, 10)}
+                  <div className="font-mono text-[10px] text-slate-400 tabular-nums">
+                    Obs: {formatObservationLabel(s.observationDate)}
                   </div>
                 </div>
                 <AvailabilityLabel status={s.status} />

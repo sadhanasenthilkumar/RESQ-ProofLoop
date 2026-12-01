@@ -1,4 +1,4 @@
-import { AlertTriangle, BookmarkPlus, FlaskConical, Play, RotateCcw } from 'lucide-react';
+import { AlertTriangle, BookmarkPlus, FlaskConical, Play, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
   LeafletMap,
@@ -31,6 +31,7 @@ interface ScenarioLabPageProps {
   onRunSimulation: (next: SimulatedScenarioInput) => void;
   onResetScenario: () => void;
   onSaveScenario: (name: string) => void;
+  onDeleteSavedScenario?: (id: string) => void;
 }
 
 export function ScenarioLabPage({
@@ -41,6 +42,7 @@ export function ScenarioLabPage({
   onRunSimulation,
   onResetScenario,
   onSaveScenario,
+  onDeleteSavedScenario,
 }: ScenarioLabPageProps) {
   const [draft, setDraft] = useState<SimulatedScenarioInput>(committedInput);
 
@@ -143,10 +145,13 @@ export function ScenarioLabPage({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-300 mb-1.5">Hazard &amp; Region</label>
-              <div className="grid grid-cols-2 gap-1.5">
+              <span id="sim-hazard-label" className="block font-semibold text-slate-300 mb-1.5">
+                Hazard &amp; Region
+              </span>
+              <div role="group" aria-labelledby="sim-hazard-label" className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
+                  aria-pressed={isChennai}
                   onClick={() =>
                     setDraft({
                       hazard: 'chennai-flood',
@@ -166,6 +171,7 @@ export function ScenarioLabPage({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={!isChennai}
                   onClick={() =>
                     setDraft({
                       hazard: 'nilgiris-landslide',
@@ -324,20 +330,31 @@ export function ScenarioLabPage({
               <div className="pt-2 space-y-1">
                 <div className="text-[11px] text-slate-400">Saved Snapshots:</div>
                 {savedScenarios.slice(0, 3).map((sc) => (
-                  <button
-                    key={sc.id}
-                    type="button"
-                    onClick={() => {
-                      setDraft(sc.input);
-                      onRunSimulation(sc.input);
-                    }}
-                    className="w-full text-left px-2 py-1.5 rounded bg-[#18263A] hover:bg-[#20324B] text-[11px] flex justify-between text-slate-300"
-                  >
-                    <span className="truncate pr-2">{sc.name}</span>
-                    <span className="font-mono text-[#F5A623]">
-                      {sc.input.simulatedRainfall24hMm}mm
-                    </span>
-                  </button>
+                  <div key={sc.id} className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft(sc.input);
+                        onRunSimulation(sc.input);
+                      }}
+                      className="flex-1 min-w-0 text-left px-2 py-1.5 rounded bg-[#18263A] hover:bg-[#20324B] text-[11px] flex justify-between text-slate-300"
+                    >
+                      <span className="truncate pr-2">{sc.name}</span>
+                      <span className="font-mono text-[#F5A623] shrink-0">
+                        {sc.input.simulatedRainfall24hMm}mm
+                      </span>
+                    </button>
+                    {onDeleteSavedScenario && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSavedScenario(sc.id)}
+                        aria-label={`Delete snapshot ${sc.name}`}
+                        className="p-1.5 rounded bg-[#18263A] hover:bg-[#F05D5E]/20 text-slate-400 hover:text-[#F05D5E]"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             )}

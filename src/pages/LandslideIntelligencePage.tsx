@@ -12,11 +12,13 @@ import {
 } from 'recharts';
 import { EvidenceVerificationCard } from '../components/EvidenceVerificationCard.tsx';
 import { LeafletMap, type MapMarkerItem, type MapPolylineItem } from '../components/LeafletMap.tsx';
+import { RainfallTrendCard } from '../components/RainfallTrendCard.tsx';
 import {
   AvailabilityLabel,
   ConfidenceLabel,
   RiskCategoryLabel,
 } from '../components/StatusIndicators.tsx';
+import { ZoneInfraTable } from '../components/ZoneInfraTable.tsx';
 import { NILGIRIS_CENTER, NILGIRIS_CORRIDORS } from '../shared/tamilNaduData.ts';
 import type {
   EvidenceVerificationSummary,
@@ -25,6 +27,7 @@ import type {
   NilgirisLandslidePayload,
   ZoneRiskAssessment,
 } from '../shared/types.ts';
+import { formatObservationLabel } from '../shared/validation.ts';
 
 type LandslideTab = 'terrain' | 'overview' | 'rainfall' | 'infrastructure' | 'evidence';
 
@@ -110,7 +113,11 @@ export function LandslideIntelligencePage({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 bg-[#0B1220] p-1 rounded border border-[#23354F]">
+        <div
+          role="tablist"
+          aria-label="Nilgiris landslide sections"
+          className="flex flex-wrap items-center gap-1 bg-[#0B1220] p-1 rounded border border-[#23354F]"
+        >
           {(
             [
               ['terrain', 'Terrain & Slope'],
@@ -123,6 +130,8 @@ export function LandslideIntelligencePage({
             <button
               key={id}
               type="button"
+              role="tab"
+              aria-selected={activeTab === id}
               onClick={() => setActiveTab(id)}
               className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors whitespace-nowrap ${
                 activeTab === id
@@ -355,43 +364,12 @@ export function LandslideIntelligencePage({
             </div>
           </div>
 
-          <section className="bg-[#111C2D] border border-[#23354F] rounded-md p-4 space-y-3">
-            <h2 className="font-display font-semibold text-sm text-[#E8EEF5]">
-              Nilgiris 12-Day Precipitation Trend
-            </h2>
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={payload?.rainfallSeries ?? []}
-                  margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#20324B" />
-                  <XAxis
-                    dataKey="date"
-                    tick={{ fontSize: 10, fill: '#94A3B8' }}
-                    tickFormatter={(v: string) => v.slice(5)}
-                  />
-                  <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#111C2D',
-                      borderColor: '#23354F',
-                      color: '#E8EEF5',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar dataKey="rainfallMm" name="Rainfall (mm)" radius={[2, 2, 0, 0]}>
-                    {(payload?.rainfallSeries ?? []).map((entry, idx) => (
-                      <Cell
-                        key={`nr-${idx}`}
-                        fill={entry.period === 'Antecedent' ? '#475569' : '#F5A623'}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
+          <RainfallTrendCard
+            title="Nilgiris 12-Day Precipitation Trend"
+            series={payload?.rainfallSeries ?? []}
+            forecastBarColor="#F5A623"
+            heightClass="h-60"
+          />
 
           <section className="bg-[#111C2D] border border-[#23354F] rounded-md p-4 space-y-3">
             <h2 className="font-display font-semibold text-sm text-[#E8EEF5]">
@@ -400,7 +378,9 @@ export function LandslideIntelligencePage({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {(payload?.historicalLandslides ?? []).slice(0, 6).map((ev) => (
                 <div key={ev.id} className="bg-[#18263A] border border-[#23354F] rounded p-3 space-y-1">
-                  <div className="font-mono text-[10px] text-slate-400">{ev.dateIso.slice(0, 10)}</div>
+                  <div className="font-mono text-[10px] text-slate-400">
+                    {formatObservationLabel(ev.dateIso)}
+                  </div>
                   <div className="font-semibold text-xs text-[#E8EEF5]">{ev.title}</div>
                   <div className="text-xs text-[#F5A623]">{ev.rainfallContext}</div>
                   <div className="text-xs text-slate-300">{ev.observedImpact}</div>
@@ -413,54 +393,12 @@ export function LandslideIntelligencePage({
 
       {/* TAB 4: INFRASTRUCTURE */}
       {activeTab === 'infrastructure' && (
-        <section className="bg-[#111C2D] border border-[#23354F] rounded-md p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display font-semibold text-sm text-[#E8EEF5]">
-              Nilgiris Critical Facilities &amp; Ghat Access ({infra.length})
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('infrastructure')}
-              className="text-xs text-[#22D3EE] hover:underline"
-            >
-              Open Full Infrastructure Analysis →
-            </button>
-          </div>
-          <div className="overflow-x-auto max-h-96 overflow-y-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-[#20324B] text-slate-400">
-                  <th className="py-2 pr-2">Facility</th>
-                  <th className="py-2 px-2">Type</th>
-                  <th className="py-2 px-2">Nearest Sector</th>
-                  <th className="py-2 pl-2">Access Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#1E2E46]">
-                {infra.map((item) => (
-                  <tr key={item.facility.id}>
-                    <td className="py-2 pr-2 font-medium text-[#E8EEF5]">{item.facility.name}</td>
-                    <td className="py-2 px-2 font-mono text-[11px] uppercase text-slate-400">
-                      {item.facility.category}
-                    </td>
-                    <td className="py-2 px-2 text-slate-300">{item.nearestZoneName}</td>
-                    <td
-                      className={`py-2 pl-2 font-semibold ${
-                        item.accessibilityStatus === 'Potentially Isolated'
-                          ? 'text-[#F05D5E]'
-                          : item.accessibilityStatus === 'Constrained'
-                            ? 'text-[#F5A623]'
-                            : 'text-[#36C99A]'
-                      }`}
-                    >
-                      {item.accessibilityStatus}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <ZoneInfraTable
+          title={`Nilgiris Critical Facilities & Ghat Access (${infra.length})`}
+          sectorColumnLabel="Nearest Sector"
+          items={infra}
+          onNavigate={onNavigate}
+        />
       )}
 
       {/* TAB 5: EVIDENCE */}
