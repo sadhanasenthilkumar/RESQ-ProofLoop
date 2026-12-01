@@ -1,0 +1,6 @@
+{
+  "name": "RESQ ProofLoop",
+  "description": "RESQ ProofLoop — Evidence-Driven Disaster Intelligence and Adaptive Emergency Response System for Chennai Urban Flooding and Nilgiris Landslides.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

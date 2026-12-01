@@ -1,0 +1,110 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  html {
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+    color-scheme: dark;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #22D3EE;
+    outline-offset: 2px;
+  }
+}
+
+/* Dark operational styling for OpenStreetMap Leaflet viewports */
+.leaflet-container {
+  background: #0B1220;
+  font-family: 'DM Sans', system-ui, sans-serif;
+}
+
+.leaflet-dark-ops .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(195deg) brightness(90%) contrast(94%) saturate(65%);
+}
+
+.leaflet-control-zoom a {
+  background-color: #111C2D !important;
+  color: #E8EEF5 !important;
+  border-color: #243652 !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: #18263A !important;
+  color: #22D3EE !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(11, 18, 32, 0.85) !important;
+  color: #94A3B8 !important;
+  font-size: 10px !important;
+}
+
+.leaflet-control-attribution a {
+  color: #22D3EE !important;
+}
+
+.leaflet-popup-content-wrapper {
+  background: #111C2D;
+  color: #E8EEF5;
+  border: 1px solid #2A3F5F;
+  border-radius: 0.375rem;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55);
+}
+
+.leaflet-popup-tip {
+  background: #111C2D;
+}
+
+.leaflet-popup-close-button {
+  color: #94A3B8 !important;
+}
+
+/* Crisp custom scrollbars for dark operational panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0B1220;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #243652;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #334C70;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .print-surface {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+}
